@@ -81,13 +81,16 @@ def main():
                     H = M
                     last_H = H
 
-        # 2. YOLO 인스턴스 세그멘테이션 및 추적 (0: person, 2: car, 9: traffic light, 11: stop sign)
-        results = model.track(frame_g, persist=True, classes=[0, 2, 9, 11], verbose=False)
+        # 2. YOLO 인스턴스 세그멘테이션 및 추적 (0: person, 2: car, 5: bus, 9: traffic light, 11: stop sign)
+        results = model.track(frame_g, persist=True, classes=[0, 2, 5, 9, 11], verbose=False)
         
+        r = results[0]
+        annotated_frame = r.plot() if r.masks is not None else frame_g.copy()
+
         # 시각화용 레이어
-        if results[0].masks is not None and H is not None:
-            masks = results[0].masks.data.cpu().numpy()
-            boxes = results[0].boxes
+        if r.masks is not None and H is not None:
+            masks = r.masks.data.cpu().numpy()
+            boxes = r.boxes
             ids = boxes.id.int().cpu().tolist() if boxes.id is not None else []
             cls_ids = boxes.cls.int().cpu().tolist()
 
@@ -110,14 +113,14 @@ def main():
                     if 0 <= gx < w and 0 <= gy < h:
                         valid_mapped_samples += 1
                         # 시선 위치 표시
-                        cv2.drawMarker(frame_g, (gx, gy), (0, 0, 255), cv2.MARKER_CROSS, 20, 2)
+                        cv2.drawMarker(annotated_frame, (gx, gy), (0, 0, 255), cv2.MARKER_CROSS, 20, 2)
                         
                         # 시선이 어떤 객체의 Mask 안에 있는지 검사
                         for i, obj_id in enumerate(ids):
                             m_h, m_w = masks[i].shape
                             mgx, mgy = int(gx * m_w / w), int(gy * m_h / h)
                             
-                            if masks[i][mgy, mgx] > 0.5:
+                            if 0 <= mgx < m_w and 0 <= mgy < m_h and masks[i][mgy, mgx] > 0.5:
                                 fixation_ms_table[obj_id] += ms_per_sample
                                 assigned_samples += 1
                                 break
@@ -129,14 +132,11 @@ def main():
                 duration_text = f"{int(fixation_ms_table[obj_id])} ms"
                 
                 # 라벨 배경 추가
-                cv2.rectangle(frame_g, (x1, y1 - 40), (x1 + 150, y1), (128, 0, 128), -1) # 보라색 배경
-                cv2.putText(frame_g, label, (x1 + 5, y1 - 25), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
-                cv2.putText(frame_g, duration_text, (x1 + 5, y1 - 5), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
-
-        # 세그멘테이션 마스크 덧씌우기
-        annotated_frame = results[0].plot() if results[0].masks is not None else frame_g
+                cv2.rectangle(annotated_frame, (x1, y1 - 40), (x1 + 150, y1), (128, 0, 128), -1) # 보라색 배경
+                cv2.putText(annotated_frame, label, (x1 + 5, y1 - 25), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
+                cv2.putText(annotated_frame, duration_text, (x1 + 5, y1 - 5), cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
         
-        out.write(frame_g) # 텍스트와 마커가 포함된 원본 프레임 저장
+        out.write(annotated_frame) # 텍스트와 마커가 포함된 원본 프레임 저장
         frame_idx += 1
         if frame_idx % 200 == 0 and frame_idx > 0:
             elapsed = time.time() - t_start
